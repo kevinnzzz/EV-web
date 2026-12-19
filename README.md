@@ -39,9 +39,9 @@ adalah API XGBoost dan CatBoost di Railway; kedua variabel di atas hanya perlu
 diatur jika ingin menggunakan service lokal atau URL deployment lain.
 Pilihan **Ensemble** memanggil kedua API secara bersamaan dan merata-ratakan
 probabilitas serta threshold (soft voting), jadi kedua service harus aktif.
-Jika frontend juga di-deploy, tambahkan origin frontend (misalnya
-`https://nama-aplikasi.example`) ke `ALLOWED_ORIGINS` pada service XGBoost dan
-`CORS_ORIGINS` pada service CatBoost di Railway agar browser dapat mengakses API.
+API model mengizinkan origin frontend HTTPS. Untuk origin lokal atau HTTP lain,
+tambahkan origin yang sesuai ke `ALLOWED_ORIGINS` (XGBoost) dan `CORS_ORIGINS`
+(CatBoost) di Railway.
 
 ## Menjalankan API XGBoost
 
