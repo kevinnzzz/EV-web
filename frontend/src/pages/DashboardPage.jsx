@@ -10,7 +10,8 @@ import {
   TrendingUp,
   Users,
 } from 'lucide-react';
-import localCsvUrl from '../../../data/raw/predicting-electric-vehicle-purchases.csv?url';
+
+const LOCAL_CSV_URL = `${import.meta.env.BASE_URL}data/predicting-electric-vehicle-purchases.csv`;
 
 const NUMERIC_FIELDS = [
   'Age',
@@ -102,7 +103,7 @@ function growTypedArray(array, minimumCapacity) {
 }
 
 async function loadLocalDataset(signal) {
-  const response = await fetch(localCsvUrl, { signal });
+  const response = await fetch(LOCAL_CSV_URL, { signal });
   if (!response.ok) {
     throw new Error(`CSV lokal gagal dimuat (HTTP ${response.status}).`);
   }
@@ -690,7 +691,7 @@ export default function DashboardPage() {
             {error || 'Data dashboard tidak tersedia saat ini.'}
           </p>
           <p className="mt-3 text-xs text-[#6B6E6A]">
-            Pastikan berkas CSV lokal tersedia pada data/raw di proyek.
+            Pastikan berkas CSV tersedia pada frontend/public/data.
           </p>
         </div>
       </div>
