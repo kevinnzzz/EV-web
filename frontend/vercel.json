@@ -1,0 +1,12 @@
+{
+  "rewrites": [
+    {
+      "source": "/api/xgboost/:path*",
+      "destination": "https://xgboost-evmodel-production.up.railway.app/:path*"
+    },
+    {
+      "source": "/api/catboost/:path*",
+      "destination": "https://catboost-evmodel-production.up.railway.app/:path*"
+    }
+  ]
+}

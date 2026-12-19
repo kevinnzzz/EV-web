@@ -1,10 +1,15 @@
 const DEFAULT_MODEL_NAME = 'xgboost';
-const MODEL_API_BASE_URLS = {
-  xgboost: (import.meta.env.VITE_XGBOOST_API_BASE_URL
-    || 'https://xgboost-evmodel-production.up.railway.app').replace(/\/+$/, ''),
-  catboost: (import.meta.env.VITE_CATBOOST_API_BASE_URL
-    || 'https://catboost-evmodel-production.up.railway.app').replace(/\/+$/, ''),
-};
+const MODEL_API_BASE_URLS = import.meta.env.PROD
+  ? {
+    xgboost: '/api/xgboost',
+    catboost: '/api/catboost',
+  }
+  : {
+    xgboost: (import.meta.env.VITE_XGBOOST_API_BASE_URL
+      || 'https://xgboost-evmodel-production.up.railway.app').replace(/\/+$/, ''),
+    catboost: (import.meta.env.VITE_CATBOOST_API_BASE_URL
+      || 'https://catboost-evmodel-production.up.railway.app').replace(/\/+$/, ''),
+  };
 
 export function getModelApiBaseUrl(modelName = DEFAULT_MODEL_NAME) {
   const baseUrl = MODEL_API_BASE_URLS[modelName];

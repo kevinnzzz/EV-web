@@ -34,14 +34,13 @@ npm run dev
 ```
 
 Buka alamat yang ditampilkan Vite, biasanya `http://localhost:5173`.
-Frontend mengirim prediksi ke API sesuai model yang dipilih. URL default-nya
-adalah API XGBoost dan CatBoost di Railway; kedua variabel di atas hanya perlu
-diatur jika ingin menggunakan service lokal atau URL deployment lain.
+Saat development, frontend memanggil API Railway secara langsung secara default;
+atur variabel di atas untuk memakai service lokal atau URL lain. Build production
+Vercel menggunakan proxy same-origin yang diatur di `frontend/vercel.json`.
 Pilihan **Ensemble** memanggil kedua API secara bersamaan dan merata-ratakan
 probabilitas serta threshold (soft voting), jadi kedua service harus aktif.
-API model mengizinkan origin frontend HTTPS. Untuk origin lokal atau HTTP lain,
-tambahkan origin yang sesuai ke `ALLOWED_ORIGINS` (XGBoost) dan `CORS_ORIGINS`
-(CatBoost) di Railway.
+Untuk hosting selain Vercel yang memanggil Railway langsung, atur CORS API agar
+mengizinkan origin frontend.
 
 ## Menjalankan API XGBoost
 
