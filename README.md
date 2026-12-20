@@ -37,8 +37,15 @@ Buka alamat yang ditampilkan Vite, biasanya `http://localhost:5173`.
 Saat development, frontend memanggil API Railway secara langsung secara default;
 atur variabel di atas untuk memakai service lokal atau URL lain. Build production
 Vercel menggunakan proxy same-origin yang diatur di `frontend/vercel.json`.
-Pilihan **Ensemble** memanggil kedua API secara bersamaan dan merata-ratakan
-probabilitas serta threshold (soft voting), jadi kedua service harus aktif.
+Pilihan **Ensemble** memanggil kedua API secara bersamaan lalu menggabungkan
+probabilitas dengan bobot hasil training (65% XGBoost, 35% CatBoost) dan threshold
+ensemble holdout, jadi kedua service harus aktif.
+
+Pendapatan di form bisa diisi dalam **USD** (pendapatan tahunan, langsung dipakai
+model) atau **Rupiah** (gaji bersih per bulan). Gaji Rupiah dipetakan di backend ke
+skala `Annual_Income_USD` dataset berdasarkan persentil upah karyawan Indonesia
+(BPS Agustus 2025), bukan kurs. Hasilnya diberi label simulasi; cara hitung dan
+batasannya ada di [BACKEND.md](BACKEND.md#gaji-rupiah-simulasi).
 Untuk hosting selain Vercel yang memanggil Railway langsung, atur CORS API agar
 mengizinkan origin frontend.
 
@@ -77,8 +84,16 @@ salah satunya tidak otomatis menjalankan yang lain.
 
 ## Menjalankan test
 
-Test API utama berada di folder `tests/` dan menggunakan dependensi proyek Python
-di root:
+Tiap service punya test kontrak sendiri (termasuk input gaji Rupiah). Dari folder
+service masing-masing:
+
+```powershell
+cd api\api-xgboost
+uv run --with pytest --with httpx python -m pytest tests
+```
+
+Ulangi di `api\api-catboost`. Test API utama berada di folder `tests/` dan
+menggunakan dependensi proyek Python di root:
 
 ```powershell
 $env:PYTHONPATH = "frontend\src"
@@ -87,5 +102,4 @@ uv run pytest
 Remove-Item Env:PYTHONPATH
 ```
 
-Untuk catatan endpoint API utama dan deployment yang sudah ada, lihat
-[BACKEND.md](BACKEND.md).
+Untuk kontrak endpoint kedua service, lihat [BACKEND.md](BACKEND.md).

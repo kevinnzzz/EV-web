@@ -1,4 +1,7 @@
 const DEFAULT_MODEL_NAME = 'xgboost';
+// Dari model/ensemble.json: weight_xgb dan holdout.Ensemble.Threshold. Perbarui bila model dilatih ulang.
+const ENSEMBLE_WEIGHT_XGB = 0.65;
+const ENSEMBLE_THRESHOLD = 0.3519219601248307;
 const MODEL_API_BASE_URLS = import.meta.env.PROD
   ? {
     xgboost: '/api/xgboost',
@@ -104,8 +107,9 @@ export async function getFeatures(modelName = DEFAULT_MODEL_NAME) {
 /**
  * Mengirimkan fitur ke model untuk mendapatkan hasil prediksi.
  * @param {string} modelName - 'xgboost' | 'catboost' | 'ensemble'
- * @param {object} features  - 13 fitur sesuai kontrak API (Customer schema)
- * @returns {{ model_name, prediction, prediction_label, probability, threshold, models? }}
+ * @param {object} features  - 13 fitur sesuai kontrak API (Customer schema); pendapatan
+ *                            diisi Annual_Income_USD atau Monthly_Income_IDR (salah satu)
+ * @returns {{ model_name, prediction, prediction_label, probability, threshold, income, models? }}
  */
 export async function postPredict(modelName, features) {
   const validModels = ['xgboost', 'catboost', 'ensemble'];
@@ -118,8 +122,9 @@ export async function postPredict(modelName, features) {
       postPredict('xgboost', features),
       postPredict('catboost', features),
     ]);
-    const probability = (xgboost.probability + catboost.probability) / 2;
-    const threshold = (xgboost.threshold + catboost.threshold) / 2;
+    const probability = ENSEMBLE_WEIGHT_XGB * xgboost.probability
+      + (1 - ENSEMBLE_WEIGHT_XGB) * catboost.probability;
+    const threshold = ENSEMBLE_THRESHOLD;
     const prediction = Number(probability >= threshold);
 
     return {
@@ -128,6 +133,7 @@ export async function postPredict(modelName, features) {
       prediction_label: prediction === 1 ? 'Yes' : 'No',
       probability,
       threshold,
+      income: xgboost.income,
       models: [xgboost, catboost],
     };
   }
