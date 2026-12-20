@@ -77,18 +77,15 @@
 │   └── 📄 main.jsx
 ├── 📁 tests
 │   └── 🐍 test_api.py
-├── ⚙️ .dockerignore
 ├── ⚙️ .env.example
 ├── ⚙️ .gitignore
 ├── ⚙️ .oxlintrc.json
 ├── 📝 BACKEND.md
-├── 🐳 Dockerfile
 ├── 📝 README.md
 ├── 🌐 index.html
 ├── ⚙️ package-lock.json
 ├── ⚙️ package.json
 ├── ⚙️ pyproject.toml
-├── ⚙️ render.yaml
 ├── 📄 uv.lock
 └── 📄 vite.config.js
 ```
