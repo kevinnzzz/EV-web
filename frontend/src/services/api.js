@@ -48,18 +48,22 @@ function getApiErrorMessage(detail, fallback) {
 }
 
 /**
- * Memeriksa status root API.
+ * Memeriksa apakah API dan model yang diminta siap menerima prediksi.
  */
 export async function getHealth(modelName = DEFAULT_MODEL_NAME) {
   const modelNames = modelName === 'ensemble' ? ['xgboost', 'catboost'] : [modelName];
   const responses = await Promise.all(modelNames.map(async (name) => {
-    const response = await fetch(getModelApiUrl(name, '/'), {
+    const response = await fetch(getModelApiUrl(name, '/health'), {
       headers: { 'Accept': 'application/json' },
     });
     if (!response.ok) {
       throw new Error(`Health check for ${name} failed with status ${response.status}`);
     }
-    return [name, await readResponse(response)];
+    const health = await readResponse(response);
+    if (health?.models?.[name] !== 'ready') {
+      throw new Error(`Model ${name} is not ready`);
+    }
+    return [name, health];
   }));
   return modelNames.length === 1 ? responses[0][1] : Object.fromEntries(responses);
 }

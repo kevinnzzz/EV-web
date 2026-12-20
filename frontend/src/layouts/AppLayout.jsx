@@ -20,16 +20,21 @@ export default function AppLayout() {
 
   useEffect(() => {
     let isMounted = true;
+    let checkInterval;
     async function checkApi() {
       try {
-        await getHealth();
+        await getHealth('ensemble');
         if (isMounted) setApiStatus('online');
       } catch {
         if (isMounted) setApiStatus('offline');
       }
     }
     checkApi();
-    return () => { isMounted = false; };
+    checkInterval = window.setInterval(checkApi, 30_000);
+    return () => {
+      isMounted = false;
+      window.clearInterval(checkInterval);
+    };
   }, [location.pathname]);
 
   const navItems = [
@@ -154,7 +159,7 @@ export default function AppLayout() {
               {apiStatus === 'online' ? (
                 <>
                   <span className="w-2 h-2 rounded-full bg-[#397454] animate-pulse"></span>
-                  <span className="text-[#397454] font-medium">Terhubung</span>
+                  <span className="text-[#397454] font-medium">Online</span>
                 </>
               ) : apiStatus === 'checking' ? (
                 <>
