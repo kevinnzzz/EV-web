@@ -6,12 +6,15 @@ import {
   ArrowLeft, 
   Menu, 
   X, 
-  Zap
+  Zap,
+  PanelLeftClose,
+  PanelLeftOpen,
 } from 'lucide-react';
 import { getHealth } from '../services/api';
 
 export default function AppLayout() {
   const [mobileMenuOpen, setMobileMenuOpen] = useState(false);
+  const [desktopSidebarOpen, setDesktopSidebarOpen] = useState(true);
   const [apiStatus, setApiStatus] = useState('checking'); // 'checking' | 'online' | 'offline'
   const location = useLocation();
 
@@ -74,12 +77,13 @@ export default function AppLayout() {
 
       {/* Sidebar for Desktop & Mobile Drawer */}
       <aside 
-        className={`fixed md:sticky top-0 left-0 z-50 h-screen w-72 bg-[#FFFFFF] border-r border-[#E5E3DE] flex flex-col transition-transform duration-250 ease-out md:translate-x-0 ${
+        id="app-sidebar"
+        className={`fixed md:sticky top-0 left-0 z-50 h-screen w-72 shrink-0 bg-[#FFFFFF] border-r border-[#E5E3DE] flex flex-col transition-[width,transform] duration-250 ease-out md:translate-x-0 md:overflow-hidden ${
           mobileMenuOpen ? 'translate-x-0' : '-translate-x-full md:translate-x-0'
-        }`}
+        } ${desktopSidebarOpen ? 'md:w-72' : 'md:w-0 md:border-r-0'}`}
       >
         {/* Brand identity */}
-        <div className="p-6 border-b border-[#E5E3DE]">
+        <div className="p-6 border-b border-[#E5E3DE] flex items-center justify-between gap-3">
           <Link 
             to="/" 
             className="flex items-center gap-3 group"
@@ -93,6 +97,16 @@ export default function AppLayout() {
               <div className="text-xs text-[#6B6E6A]">Sistem Analisis EV</div>
             </div>
           </Link>
+          <button
+            type="button"
+            onClick={() => setDesktopSidebarOpen(false)}
+            className="hidden md:inline-flex shrink-0 p-2 rounded-lg text-[#6B6E6A] hover:bg-[#F6F5F2] hover:text-[#202522] transition-colors"
+            aria-label="Tutup sidebar"
+            aria-controls="app-sidebar"
+            aria-expanded={desktopSidebarOpen}
+          >
+            <PanelLeftClose className="w-5 h-5" />
+          </button>
         </div>
 
         {/* Navigation links */}
@@ -170,6 +184,18 @@ export default function AppLayout() {
 
       {/* Main Content View */}
       <main className="flex-1 min-w-0 bg-[#FFFFFF] overflow-y-auto">
+        {!desktopSidebarOpen && (
+          <button
+            type="button"
+            onClick={() => setDesktopSidebarOpen(true)}
+            className="hidden md:inline-flex fixed top-4 left-4 z-30 p-2 rounded-lg border border-[#E5E3DE] bg-white text-[#6B6E6A] shadow-sm hover:bg-[#F6F5F2] hover:text-[#202522] transition-colors"
+            aria-label="Buka sidebar"
+            aria-controls="app-sidebar"
+            aria-expanded={desktopSidebarOpen}
+          >
+            <PanelLeftOpen className="w-5 h-5" />
+          </button>
+        )}
         <Outlet />
       </main>
     </div>
