@@ -7,7 +7,6 @@ import {
   Lightbulb,
   RotateCcw,
   SlidersHorizontal,
-  TrendingUp,
   Users,
 } from 'lucide-react';
 
@@ -376,54 +375,52 @@ function getComparison(groups) {
   };
 }
 
-function getComparisonSummary(groups, dimensionLabel) {
-  const comparison = getComparison(groups);
-  if (!comparison) return `Belum cukup data untuk membandingkan ${dimensionLabel} pada filter ini.`;
-  return `Proporsi responden yang berminat membeli EV pada tiap kelompok. Selisih ${formatNumber(comparison.difference, 1)} poin persentase.`;
+function getEmptyMessage(dimensionLabel) {
+  return `Belum cukup data untuk membandingkan ${dimensionLabel} pada filter ini.`;
 }
 
-function InsightCard({ title, explanation, comparison, featured = false }) {
+const INSIGHT_GROUP_LABELS = {
+  environment: (label) => `Kepedulian lingkungan ${label}`,
+  subsidy: (label) => (label === 'Yes' ? 'Ada subsidi' : label === 'No' ? 'Tidak ada subsidi' : categoryLabel(label)),
+  income: (label) => `Pendapatan ${label}`,
+  homeCharging: (label) => (label === 'Yes' ? 'Bisa mengisi daya di rumah' : label === 'No' ? 'Tidak bisa mengisi daya di rumah' : categoryLabel(label)),
+};
+
+function InsightCard({ title, emptyMessage, comparison, groupLabel }) {
   if (!comparison) {
     return (
       <article className="rounded-2xl border border-[#E5E3DE] bg-white p-5">
         <h3 className="font-semibold text-[#202522]">{title}</h3>
-        <p className="mt-2 text-sm text-[#6B6E6A]">Belum cukup data pada pilihan filter ini untuk membandingkan kelompok.</p>
+        <p className="mt-2 text-sm text-[#6B6E6A]">{emptyMessage}</p>
       </article>
     );
   }
 
-  const { highest, lowest, difference } = comparison;
+  const { highest, lowest } = comparison;
   return (
-    <article className={`rounded-2xl border p-5 ${featured
-      ? 'border-[#C6D8CC] bg-[#F2F7F3] sm:p-6'
-      : 'border-[#E5E3DE] bg-white'}`}
-    >
-      <div className="flex items-start gap-3">
-        <span className={`grid h-9 w-9 shrink-0 place-items-center rounded-full ${featured ? 'bg-[#397454] text-white' : 'bg-[#F6F5F2] text-[#397454]'}`}>
-          {featured
-            ? <Lightbulb className="h-4 w-4" aria-hidden="true" />
-            : <TrendingUp className="h-4 w-4" aria-hidden="true" />}
-        </span>
-        <div className="min-w-0">
-          <h3 className="font-semibold leading-snug text-[#202522]">{title}</h3>
-          <p className="mt-1 text-xs leading-relaxed text-[#6B6E6A]">{explanation}</p>
-        </div>
-      </div>
-      <div className="mt-5 grid grid-cols-2 gap-3">
+    <article className="rounded-2xl border border-[#E5E3DE] bg-white p-5">
+      <h3 className="font-semibold leading-snug text-[#202522]">{title}</h3>
+      <div className="mt-4 space-y-4">
         {[highest, lowest].map((group, index) => (
-          <div key={group.label} className={`rounded-xl p-3 ${index === 0 ? 'bg-white' : 'bg-[#F6F5F2]'}`}>
-            <p className="text-[11px] leading-snug text-[#6B6E6A]">
-              {index === 0 ? 'Lebih banyak yang berminat' : 'Lebih sedikit yang berminat'}
-            </p>
-            <p className="mt-1 text-xl font-bold tracking-tight text-[#202522]">{formatPercent(group.rate)}</p>
-            <p className="mt-0.5 text-xs font-medium text-[#202522]">{categoryLabel(group.label)}</p>
-            <p className="mt-1 text-[11px] text-[#6B6E6A]">{formatNumber(group.count)} responden</p>
+          <div key={group.label}>
+            <div className="flex items-baseline justify-between gap-3">
+              <p className="text-sm font-medium text-[#202522]">{groupLabel(group.label)}</p>
+              <p className="text-lg font-bold tracking-tight text-[#202522]">{formatPercent(group.rate)}</p>
+            </div>
+            <div
+              className="mt-1.5 h-2 overflow-hidden rounded-full bg-[#EFEDE8]"
+              role="img"
+              aria-label={`${formatPercent(group.rate)} berminat`}
+            >
+              <div
+                className={`h-full rounded-full ${index === 0 ? 'bg-[#397454]' : 'bg-[#A9C3B2]'}`}
+                style={{ width: `${Math.min(100, Math.max(group.rate, 1))}%` }}
+              />
+            </div>
+            <p className="mt-1 text-xs text-[#515752]">{formatNumber(group.count)} responden</p>
           </div>
         ))}
       </div>
-      <p className="mt-3 text-xs font-medium text-[#397454]">
-        Selisih: {formatNumber(difference, 1)} poin persentase
-      </p>
     </article>
   );
 }
@@ -632,31 +629,17 @@ export default function DashboardPage() {
   );
   const summary = analytics?.summary;
   const insights = analytics ? [
-    {
-      key: 'environment',
-      title: 'Minat berbeda menurut kepedulian terhadap lingkungan',
-      explanation: getComparisonSummary(analytics.rates.environment, 'kepedulian lingkungan'),
-      comparison: getComparison(analytics.rates.environment),
-    },
-    {
-      key: 'subsidy',
-      title: 'Ketersediaan subsidi juga menunjukkan perbedaan',
-      explanation: getComparisonSummary(analytics.rates.subsidy, 'ketersediaan subsidi'),
-      comparison: getComparison(analytics.rates.subsidy),
-    },
-    {
-      key: 'income',
-      title: 'Minat cenderung lebih tinggi pada kelompok berpendapatan tinggi',
-      explanation: getComparisonSummary(analytics.rates.income, 'tingkat pendapatan'),
-      comparison: getComparison(analytics.rates.income),
-    },
-    {
-      key: 'homeCharging',
-      title: 'Akses pengisian di rumah',
-      explanation: getComparisonSummary(analytics.rates.homeCharging, 'pengisian di rumah'),
-      comparison: getComparison(analytics.rates.homeCharging),
-    },
-  ] : [];
+    ['environment', 'Semakin peduli lingkungan, semakin berminat beli EV', 'kepedulian lingkungan'],
+    ['subsidy', 'Ada atau tidaknya subsidi memengaruhi minat', 'ketersediaan subsidi'],
+    ['income', 'Pendapatan tinggi cenderung lebih berminat', 'tingkat pendapatan'],
+    ['homeCharging', 'Bisa mengisi daya di rumah cenderung lebih berminat', 'pengisian di rumah'],
+  ].map(([key, title, dimension]) => ({
+    key,
+    title,
+    emptyMessage: getEmptyMessage(dimension),
+    comparison: getComparison(analytics.rates[key]),
+    groupLabel: INSIGHT_GROUP_LABELS[key],
+  })) : [];
 
   const filterIsActive = Object.values(filters).some((value) => value !== 'all');
   const resetFilters = () => {
@@ -726,19 +709,20 @@ export default function DashboardPage() {
           <Lightbulb className="h-5 w-5 text-[#397454]" aria-hidden="true" />
           <h2 id="insights-title" className="text-lg font-semibold text-[#202522]">Hal penting yang terlihat dari data</h2>
         </div>
+        <p className="text-sm text-[#515752]">Persentase responden yang berminat membeli EV di tiap kelompok.</p>
         <div className="grid grid-cols-1 gap-4 lg:grid-cols-2">
-          {insights.map((insight, index) => (
+          {insights.map((insight) => (
             <InsightCard
               key={insight.key}
               title={insight.title}
-              explanation={insight.explanation}
+              emptyMessage={insight.emptyMessage}
               comparison={insight.comparison}
-              featured={index === 0}
+              groupLabel={insight.groupLabel}
             />
           ))}
         </div>
-        <p className="text-xs leading-relaxed text-[#6B6E6A]">
-          Perbandingan ini menunjukkan perbedaan di dalam data, bukan bukti bahwa suatu faktor menyebabkan seseorang membeli EV.
+        <p className="text-sm leading-relaxed text-[#515752]">
+          Ini hanya perbandingan di dalam data, bukan bukti bahwa faktor tersebut menjadi penyebab seseorang membeli EV.
         </p>
       </section>
 
