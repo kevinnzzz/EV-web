@@ -845,31 +845,35 @@ export default function DashboardPage() {
             Grafik membandingkan proporsi kelas Yes di dalam tiap kelompok, bukan jumlah absolut.
           </p>
         </div>
-        <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
-          <ChartCard
-            title="Apakah fasilitas pengisian di rumah berkaitan dengan minat membeli?"
-            subtitle="Proporsi Yes menurut kemungkinan pengisian daya di rumah."
-          >
-            <RateChart groups={analytics.rates.homeCharging} />
-          </ChartCard>
-          <ChartCard
-            title="Bagaimana proporsi berbeda menurut ketersediaan subsidi?"
-            subtitle="Perbandingan Yes/No dalam setiap kelompok ketersediaan subsidi."
-          >
-            <RateChart groups={analytics.rates.subsidy} />
-          </ChartCard>
-          <ChartCard
-            title="Apakah proporsi berbeda pada tingkat range anxiety?"
-            subtitle="Kategori rendah, sedang, dan tinggi sesuai nilai pada dataset."
-          >
-            <VerticalRateChart groups={analytics.rates.rangeAnxiety} />
-          </ChartCard>
-          <ChartCard
-            title="Bagaimana proporsi menurut kepedulian lingkungan?"
-            subtitle="Skala 1–5 ditampilkan sebagai kelompok diskret, bukan korelasi numerik."
-          >
-            <VerticalRateChart groups={analytics.rates.environment} />
-          </ChartCard>
+        <div className="space-y-5">
+          <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+            <ChartCard
+              title="Apakah fasilitas pengisian di rumah berkaitan dengan minat membeli?"
+              subtitle="Proporsi Yes menurut kemungkinan pengisian daya di rumah."
+            >
+              <RateChart groups={analytics.rates.homeCharging} />
+            </ChartCard>
+            <ChartCard
+              title="Bagaimana proporsi berbeda menurut ketersediaan subsidi?"
+              subtitle="Perbandingan Yes/No dalam setiap kelompok ketersediaan subsidi."
+            >
+              <RateChart groups={analytics.rates.subsidy} />
+            </ChartCard>
+          </div>
+          <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
+            <ChartCard
+              title="Apakah proporsi berbeda pada tingkat range anxiety?"
+              subtitle="Kategori rendah, sedang, dan tinggi sesuai nilai pada dataset."
+            >
+              <VerticalRateChart groups={analytics.rates.rangeAnxiety} />
+            </ChartCard>
+            <ChartCard
+              title="Bagaimana proporsi menurut kepedulian lingkungan?"
+              subtitle="Skala 1–5 ditampilkan sebagai kelompok diskret, bukan korelasi numerik."
+            >
+              <VerticalRateChart groups={analytics.rates.environment} />
+            </ChartCard>
+          </div>
         </div>
       </section>
 
@@ -880,7 +884,7 @@ export default function DashboardPage() {
             Tingkat pembelian EV per kelompok membantu membandingkan distribusi yang memiliki ukuran sampel berbeda.
           </p>
         </div>
-        <div className="grid grid-cols-1 gap-5 xl:grid-cols-2">
+        <div className="grid grid-cols-1 gap-5 lg:grid-cols-2">
           <ChartCard
             title="Proporsi pembelian menurut kelompok usia"
             subtitle="Kelompok umur dalam tahun; setiap baris mencantumkan jumlah sampel."
