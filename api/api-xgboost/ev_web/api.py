@@ -8,7 +8,7 @@ from fastapi import FastAPI, HTTPException, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import AfterValidator, BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field, model_validator
 
 from app.config import ALLOWED_ORIGINS, DISPLAY_NAME, MODEL_DIR, MODEL_KEY, MODEL_NAME
 
@@ -22,7 +22,14 @@ class Customer(BaseModel):
     model_config = ConfigDict(extra="forbid")
 
     Age: int = Field(ge=25, le=69, title="Usia", description="Tahun")
-    Annual_Income_USD: int = Field(ge=30_000, le=188_549, title="Pendapatan tahunan", description="USD per tahun")
+    Annual_Income_USD: int | None = Field(
+        None, ge=30_000, le=188_549, title="Pendapatan tahunan",
+        description="USD per tahun; isi ini atau Monthly_Income_IDR",
+    )
+    Monthly_Income_IDR: int | None = Field(
+        None, ge=1, title="Gaji bersih per bulan",
+        description="Rupiah; dipetakan ke skala USD lewat persentil upah BPS",
+    )
     Daily_Commute_km: Annotated[float, AfterValidator(lambda value: round(value, 1))] = Field(
         ge=5,
         le=98.7,
@@ -42,15 +49,28 @@ class Customer(BaseModel):
     Subsidy_Available: Literal["No", "Yes"] = Field(title="Subsidi EV tersedia")
     Range_Anxiety_Level: Literal["Low", "Medium", "High"] = Field(title="Kecemasan jarak tempuh")
 
+    @model_validator(mode="after")
+    def one_income(self):
+        if (self.Annual_Income_USD is None) == (self.Monthly_Income_IDR is None):
+            raise ValueError("Isi salah satu: Annual_Income_USD atau Monthly_Income_IDR")
+        return self
+
 
 class PredictRequest(BaseModel):
-    model_name: str = Field(MODEL_NAME, description="Service ini hanya menyediakan XGBoost.")
+    model_name: str = Field(MODEL_NAME, description=f"Service ini hanya menyediakan {DISPLAY_NAME}.")
     features: Customer
 
 
 class BatchRequest(BaseModel):
-    model_name: str = Field(MODEL_NAME, description="Service ini hanya menyediakan XGBoost.")
+    model_name: str = Field(MODEL_NAME, description=f"Service ini hanya menyediakan {DISPLAY_NAME}.")
     items: list[Customer] = Field(min_length=1, max_length=1000)
+
+
+class Income(BaseModel):
+    currency: Literal["USD", "IDR"]
+    annual_income_usd: int = Field(description="Annual_Income_USD yang dipakai model")
+    monthly_idr: int | None = None
+    percentile: float | None = Field(None, description="Persentil di antara karyawan Indonesia, khusus input Rupiah")
 
 
 class Prediction(BaseModel):
@@ -59,21 +79,23 @@ class Prediction(BaseModel):
     prediction_label: Literal["No", "Yes"]
     probability: float = Field(description="P(Will_Buy_EV = Yes), setelah prior correction")
     threshold: float = Field(description="Ambang F1-optimal dari holdout")
+    income: Income
 
 
+SCHEMA = Customer.model_json_schema()
 FEATURES = [
     {
         "name": name,
         "label": properties["title"],
-        "type": "select" if "enum" in properties else properties["type"],
-        "required": True,
+        "type": "select" if "enum" in schema else schema["type"],
+        "required": name in SCHEMA["required"],
         "description": properties.get("description"),
-        "min": properties.get("minimum"),
-        "max": properties.get("maximum"),
-        "options": [{"label": value, "value": value} for value in properties["enum"]]
-        if "enum" in properties else None,
+        "min": schema.get("minimum"),
+        "max": schema.get("maximum"),
+        "options": [{"label": value, "value": value} for value in schema["enum"]] if "enum" in schema else None,
     }
-    for name, properties in Customer.model_json_schema()["properties"].items()
+    for name, properties in SCHEMA["properties"].items()
+    for schema in [properties.get("anyOf", [properties])[0]]
 ]
 
 
@@ -92,15 +114,15 @@ async def lifespan(app: FastAPI):
 
 
 app = FastAPI(
-    title="EV Purchase Prediction API - XGBoost",
+    title=f"EV Purchase Prediction API - {DISPLAY_NAME}",
     version="1.0.0",
     lifespan=lifespan,
-    description="Prediksi minat membeli kendaraan listrik (Will_Buy_EV) dengan model XGBoost.",
+    description=f"Prediksi minat membeli kendaraan listrik (Will_Buy_EV) dengan model {DISPLAY_NAME}.",
 )
 app.add_middleware(
     CORSMiddleware,
     allow_origins=ALLOWED_ORIGINS,
-    allow_origin_regex=r"https://.*",
+    allow_origin_regex=r"https?://(localhost|127\.0\.0\.1)(:\d+)?|https://.*",
     allow_methods=["GET", "POST", "OPTIONS"],
     allow_headers=["*"],
 )
@@ -172,9 +194,16 @@ def features():
 
 def _predict(features: Customer) -> Prediction:
     if not ready():
-        raise fail(503, "MODEL_UNAVAILABLE", "Model XGBoost sedang tidak tersedia.")
+        raise fail(503, "MODEL_UNAVAILABLE", f"Model {DISPLAY_NAME} sedang tidak tersedia.")
+    row = features.model_dump()
+    idr = row.pop("Monthly_Income_IDR")
+    income = {"currency": "USD"}
+    if idr is not None:
+        q = ev.idr_percentile(idr)
+        row["Annual_Income_USD"] = ev.income_from_percentile(q, STATE["freq"])
+        income = {"currency": "IDR", "monthly_idr": idr, "percentile": round(100 * q, 2)}
     try:
-        probability = float(ev.predict_proba(STATE, pd.DataFrame([features.model_dump()]), MODEL_KEY)[0])
+        probability = float(ev.predict_proba(STATE, pd.DataFrame([row]), MODEL_KEY)[0])
     except Exception:
         log.exception("Inference %s gagal", DISPLAY_NAME)
         raise fail(500, "PREDICTION_ERROR", "Terjadi kesalahan saat menjalankan prediksi.") from None
@@ -186,6 +215,7 @@ def _predict(features: Customer) -> Prediction:
         prediction_label="Yes" if label else "No",
         probability=probability,
         threshold=threshold,
+        income=Income(**income, annual_income_usd=row["Annual_Income_USD"]),
     )
 
 

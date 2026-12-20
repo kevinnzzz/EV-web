@@ -1,5 +1,7 @@
 import json
+import math
 from pathlib import Path
+from statistics import NormalDist
 
 import numpy as np
 import pandas as pd
@@ -26,6 +28,13 @@ NUM_AS_CAT = [
     "Charging_Stations_Near_Work", "Environmental_Concern_Level",
 ]
 MODEL_KEY = "xgb"
+
+BPS_WAGE = {
+    "source": "BPS, Keadaan Pekerja di Indonesia Agustus 2025 (Tabel 4.16 dan rata-rata upah buruh/karyawan/pegawai)",
+    "edges": [0, 200_000, 400_000, 600_000, 800_000, 1_000_000, 1_500_000, 2_000_000],
+    "counts": [311_606, 1_162_983, 1_624_560, 1_552_491, 1_460_468, 4_811_328, 5_687_963, 40_166_024],
+    "mean": 3_331_012,
+}
 
 
 def prepare(df: pd.DataFrame, freq: dict) -> pd.DataFrame:
@@ -66,7 +75,7 @@ def prior_correct(probabilities: np.ndarray, scale: float) -> np.ndarray:
 def load_meta(model_dir) -> dict:
     metadata = json.loads((Path(model_dir) / "ensemble.json").read_text(encoding="utf-8"))
     metadata["freq"] = {
-        col: pd.Series({float(value): count for value, count in counts.items()})
+        col: pd.Series({float(value): count for value, count in counts.items()}).sort_index()
         for col, counts in metadata["freq"].items()
     }
     return metadata
@@ -82,6 +91,23 @@ def load_model(model_dir, name: str = MODEL_KEY) -> Booster:
 
 def load(model_dir) -> dict:
     return {**load_meta(model_dir), MODEL_KEY: load_model(model_dir, MODEL_KEY)}
+
+
+def idr_percentile(monthly_idr: float) -> float:
+    edges, counts = BPS_WAGE["edges"], np.array(BPS_WAGE["counts"])
+    cdf = np.r_[0, np.cumsum(counts)[:-1]] / counts.sum()
+    if monthly_idr < edges[-1]:
+        return float(np.interp(monthly_idr, edges, cdf))
+    z0 = NormalDist().inv_cdf(cdf[-1])
+    a, m = math.log(edges[-1]), math.log(BPS_WAGE["mean"])
+    sigma = z0 + math.sqrt(z0 ** 2 - 2 * (a - m))
+    return NormalDist(a - z0 * sigma, sigma).cdf(math.log(monthly_idr))
+
+
+def income_from_percentile(p: float, freq: dict) -> int:
+    counts = freq["Annual_Income_USD"]
+    cum = counts.cumsum().to_numpy() / counts.sum()
+    return int(counts.index[min(np.searchsorted(cum, p), len(counts) - 1)])
 
 
 def predict_proba(models: dict, df: pd.DataFrame, model: str = MODEL_KEY) -> np.ndarray:

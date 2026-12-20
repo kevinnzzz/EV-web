@@ -1,35 +1,47 @@
 # Backend API — EV Purchase Prediction
 
-FastAPI yang menyajikan ensemble XGBoost + CatBoost hasil run Kaggle #2 (artefak di `model/`, kode training commit
-`6b75d56`). Tiap algoritma memakai satu model, yaitu seed dengan ROC-AUC holdout terbaik dari 3 seed yang dilatih
-(seed 43 untuk keduanya), sehingga satu request = satu inferensi per algoritma. Dua file: `src/ev_web/api.py` (HTTP, validasi, error) dan `src/ev_web/model.py` (preprocessing + inferensi,
-modul yang sama dengan yang dipakai notebook training, jadi tidak ada training/serving skew).
+Dua service FastAPI terpisah, satu per model, hasil run Kaggle #2 (kode training commit `6b75d56`, seed 43 untuk
+keduanya). Keduanya di-deploy di Railway dan dipanggil frontend (Vercel) lewat proxy `frontend/vercel.json`.
+
+| Service  | Folder             | Model           | `model_name` |
+| -------- | ------------------ | --------------- | ------------ |
+| XGBoost  | `api/api-xgboost`  | `model/xgb.ubj` | `xgboost`    |
+| CatBoost | `api/api-catboost` | `model/cat.cbm` | `catboost`   |
+
+Kode kedua service sama: `ev_web/api.py` (HTTP, validasi, error) identik, `ev_web/model.py` (preprocessing +
+inferensi) berbeda hanya pada model yang dimuat. Identitas service ada di `app/config.py`; `app/main.py` hanya
+mengekspor `app` dari `ev_web.api`. Ensemble dihitung di frontend (`frontend/src/services/api.js`):
+`0.65 · p_xgboost + 0.35 · p_catboost` dengan threshold `0.3519219601248307`, persis sama dengan ensemble hasil
+training (`weight_xgb` dan `holdout.Ensemble.Threshold` di `model/ensemble.json`).
 
 ## Menjalankan lokal
 
-```bash
-uv sync                                  # .venv dari uv.lock
-uv run uvicorn ev_web.api:app --reload   # http://127.0.0.1:8000/docs
-uv run pytest                            # uji kontrak, memakai artefak asli di model/
+```powershell
+cd api\api-xgboost                                       # atau api\api-catboost (port 8001)
+uv sync --locked
+uv run uvicorn app.main:app --port 8000                  # http://127.0.0.1:8000/docs
+uv run --with pytest --with httpx python -m pytest tests # uji kontrak + gaji Rupiah
 ```
 
-Env opsional: `MODEL_DIR` (default `model/`), `CORS_ORIGINS` (default `http://localhost:5173,http://127.0.0.1:5173`,
-pisahkan dengan koma). Model dimuat sekali saat startup.
+Env opsional: `ALLOWED_ORIGINS` (origin frontend, pisahkan dengan koma). Origin `localhost`/`127.0.0.1` port apa pun
+dan semua origin `https://` sudah diizinkan. Model dimuat sekali saat startup.
 
 ## Endpoint
 
-| Method | Path        | Isi                                                               |
-| ------ | ----------- | ----------------------------------------------------------------- |
-| GET    | `/`         | nama, versi, `status: running`                                    |
-| GET    | `/health`   | `ok` / `degraded` + status `ready`/`unavailable` per model        |
-| GET    | `/models`   | `xgboost`, `catboost`, `ensemble` + metrik holdout + info artefak |
-| GET    | `/features` | skema 13 input untuk form: label, tipe, batas, opsi kategori      |
-| POST   | `/predict`  | prediksi satu calon pembeli                                       |
+| Method | Path             | Isi                                                           |
+| ------ | ---------------- | ------------------------------------------------------------- |
+| GET    | `/`              | nama, versi, `status: running`, model                         |
+| GET    | `/health`        | `ok` / `degraded` + status `ready`/`unavailable`              |
+| GET    | `/info`          | threshold, metrik holdout, versi library training             |
+| GET    | `/models`        | model service ini + metrik holdout + info artefak             |
+| GET    | `/features`      | skema input untuk form: label, tipe, batas, opsi kategori     |
+| POST   | `/predict`       | prediksi satu calon pembeli; pendapatan dalam USD atau Rupiah |
+| POST   | `/predict/batch` | prediksi 1–1000 calon pembeli sekaligus (`items`)             |
 
 ```http
-POST /predict
+POST /predict   (service XGBoost)
 {
-  "model_name": "ensemble",
+  "model_name": "xgboost",
   "features": {
     "Age": 35, "Annual_Income_USD": 85000, "Daily_Commute_km": 30.0, "Number_of_Cars_Owned": 1,
     "Charging_Stations_Near_Home": 5, "Charging_Stations_Near_Work": 8, "Environmental_Concern_Level": 4,
@@ -39,63 +51,100 @@ POST /predict
 }
 
 200 OK
-{"model_name": "ensemble", "prediction": 1, "prediction_label": "Yes",
- "probability": 0.4982679598754899, "threshold": 0.3519219601248307}
+{"model_name": "xgboost", "prediction": 1, "prediction_label": "Yes",
+ "probability": 0.46340665221214294, "threshold": 0.35256413965074984,
+ "income": {"currency": "USD", "annual_income_usd": 85000, "monthly_idr": null, "percentile": null}}
 ```
 
 `probability` = P(Will_Buy_EV = Yes), rentang 0–1, sudah terkalibrasi. `prediction = 1` jika
-`probability >= threshold`.
+`probability >= threshold`. Profil yang sama di service CatBoost memberi 0.5630104352253551, sehingga ensemble di
+frontend = 0.65 · 0.4634 + 0.35 · 0.5630 = 0.4983 (Yes, threshold 0.3519).
+
+Pendapatan diisi **tepat satu**: `Annual_Income_USD` (USD per tahun, langsung ke model) atau `Monthly_Income_IDR`
+(Rupiah, lihat bagian berikut). Keduanya diisi atau keduanya kosong → 422 `INVALID_FEATURES`.
 
 Error selalu berbentuk `{"detail": {"code", "message", "errors"?}}`:
 
 | Status | `code`              | Kapan                                                                  |
 | ------ | ------------------- | ---------------------------------------------------------------------- |
 | 400    | `INVALID_REQUEST`   | body bukan JSON / bentuk request salah                                 |
-| 404    | `MODEL_NOT_FOUND`   | `model_name` bukan `xgboost` / `catboost` / `ensemble`                 |
+| 404    | `MODEL_NOT_FOUND`   | `model_name` bukan model service tersebut                              |
 | 422    | `INVALID_FEATURES`  | fitur hilang, tipe salah, di luar rentang, kategori asing, field asing |
 | 503    | `MODEL_UNAVAILABLE` | model gagal dimuat saat startup (`/health` = `degraded`)               |
 | 500    | `PREDICTION_ERROR`  | inference gagal (detail hanya di log server)                           |
 
 ```json
-{ "detail": { "code": "INVALID_FEATURES", "message": "Periksa kembali input yang diberikan.", "errors": [{ "field": "features.Number_of_Cars_Owned", "message": "Input should be greater than or equal to 1" }] } }
+{ "detail": { "code": "INVALID_FEATURES", "message": "Periksa kembali input yang diberikan.", "errors": [{ "field": "features", "message": "Value error, Isi salah satu: Annual_Income_USD atau Monthly_Income_IDR" }] } }
 ```
 
-## Catatan untuk tim frontend (beda dari draft kontrak awal)
+Batas input = rentang data training (ambil dari `GET /features`):
 
-1. **Ada model ketiga, `ensemble`**: skor holdout terbaik dan default bila `model_name` tidak dikirim.
-   `xgboost` dan `catboost` tetap tersedia persis seperti di kontrak.
-2. **Response `/predict` punya field `threshold`**: tiap model punya ambang sendiri (XGBoost 0.3526, CatBoost 0.3551,
-   ensemble 0.3519). `PredictionPage.jsx` saat ini memakai `probability >= 0.352` untuk semua model. Lebih aman
-   memakai `prediction_label` dari API.
-3. **Batas input = rentang data training**, nilai di luar rentang ditolak 422. Ambil dari `GET /features`, jangan dari
-   `public/data/dashboard.json`, karena batas di sana lebih lebar dari data:
+| Fitur                         | Rentang      |
+| ----------------------------- | ------------ |
+| `Age`                         | 25–69        |
+| `Annual_Income_USD`           | 30000–188549 |
+| `Monthly_Income_IDR`          | ≥ 1          |
+| `Daily_Commute_km`            | 5–98.7       |
+| `Number_of_Cars_Owned`        | 1–4          |
+| `Charging_Stations_Near_Home` | 0–14         |
+| `Charging_Stations_Near_Work` | 0–19         |
 
-   | Fitur                         | API (data training) | `dashboard.json` |
-   | ----------------------------- | ------------------- | ---------------- |
-   | `Age`                         | 25–69               | 18–80            |
-   | `Annual_Income_USD`           | 30000–188549        | 15000–250000     |
-   | `Daily_Commute_km`            | 5–98.7              | 1–150            |
-   | `Number_of_Cars_Owned`        | 1–4                 | 0–5              |
-   | `Charging_Stations_Near_Home` | 0–14                | 0–20             |
-   | `Charging_Stations_Near_Work` | 0–19                | 0–20             |
+Pendapatan harus bilangan bulat. `Daily_Commute_km` dibulatkan ke 0,1 km. Kategori ditulis sebagai teks
+(`"Yes"`/`"No"`, `"Low"`/`"Medium"`/`"High"`), bukan angka.
 
-   `Number_of_Cars_Owned = 0` tidak pernah ada di data (fitur `Income_per_Car` jadi tak terdefinisi).
-   `Annual_Income_USD` harus bilangan bulat. `Daily_Commute_km` dibulatkan ke 0,1 km.
+## Gaji Rupiah (simulasi)
 
-4. **`detail` error berupa objek**. `services/api.js` saat ini menampilkan `JSON.stringify(detail)`. Pesan untuk
-   pengguna ada di `detail.message`, dan field yang bermasalah ada di `detail.errors[].field`.
-5. `/models` juga mengembalikan `holdout_metrics` dan `artifact` (commit + waktu training) untuk menelusuri model
-   mana yang sedang di-serve.
-6. **Model sekarang 1 seed per algoritma, bukan rata-rata 3 seed.** Label "3 Seeds" di `DashboardPage.jsx`, teks
-   "3 random seed" di `PredictionPage.jsx`, serta `seeds` dan metrik di `public/data/dashboard.json` perlu
-   disesuaikan dengan tabel di bawah (atau ambil dari `GET /models`). Grafik `Evaluation.png`, `SHAP.png`, dan
-   `SHAP Proportion.png` di `model/results/` sudah dibuat ulang dari model baru; salin ulang ke
-   `public/images/evaluation/`.
+Model dilatih dengan `Annual_Income_USD` populasi dataset (US$30.000–188.549, median US$85.000). Gaji Indonesia yang
+dikonversi dengan kurs hampir semuanya jatuh di bawah batas itu (UMP DKI Jakarta ±US$4.000/tahun), sehingga ditolak
+422. Karena itu `/predict` juga menerima `Monthly_Income_IDR` sebagai pengganti `Annual_Income_USD`, lalu
+memetakannya berdasarkan posisi relatif (persentil), bukan kurs:
+
+```http
+POST /predict   (service XGBoost, profil sama dengan contoh di atas)
+{"model_name": "xgboost", "features": {..., "Monthly_Income_IDR": 5400000}}
+
+200 OK
+{"model_name": "xgboost", "prediction": 1, "prediction_label": "Yes",
+ "probability": 0.5944048166275024, "threshold": 0.35256413965074984,
+ "income": {"currency": "IDR", "annual_income_usd": 117611, "monthly_idr": 5400000, "percentile": 86.51}}
+```
+
+`Monthly_Income_IDR` = gaji bersih per bulan (take-home pay), bilangan bulat ≥ 1. `income.annual_income_usd` = nilai
+yang dipakai model sebagai `Annual_Income_USD`, selalu di dalam rentang training. Kedua service memetakan dengan cara
+yang sama, jadi ensemble di frontend memakai pendapatan yang sama. Sumber data: BPS, Keadaan Pekerja di Indonesia
+Agustus 2025 (Tabel 4.16 dan rata-rata upah buruh/karyawan/pegawai).
+
+Cara hitung:
+
+1. Persentil gaji di antara 56,8 juta buruh/karyawan/pegawai Indonesia (Sakernas Agustus 2025). Di bawah Rp 2 juta:
+   interpolasi linear antar 8 kelompok upah BPS (Tabel 4.16). Di atas Rp 2 juta (70,7% karyawan, tidak dirinci BPS):
+   distribusi log-normal yang dikalibrasi ke dua angka resmi, yaitu 29,26% karyawan bergaji di bawah Rp 2 juta dan
+   rata-rata Rp 3.331.012 (median hasil kalibrasi ±Rp 2,78 juta).
+2. `income.annual_income_usd` = nilai `Annual_Income_USD` pada persentil yang sama di data train (tabel frekuensi di
+   `ensemble.json`).
+
+| Gaji bersih/bulan        | Persentil | `annual_income_usd` |
+| ------------------------ | --------- | ------------------- |
+| Rp 2.000.000             | 29,3      | 71.164              |
+| Rp 3.331.012 (rata-rata) | 61,8      | 92.580              |
+| Rp 5.400.000             | 86,5      | 117.611             |
+| Rp 10.000.000            | 98,3      | 146.423             |
+| Rp 20.000.000            | 99,9      | 171.327             |
+
+Batasan (UI memberi label "simulasi"):
+
+- Asumsinya, posisi ekonomi relatif menentukan minat beli EV dengan cara yang sama di kedua populasi. Ini belum
+  tervalidasi karena tidak ada data pembeli EV Indonesia.
+- Populasi pembanding = buruh/karyawan/pegawai. Wiraswasta dan pemilik usaha tidak tercakup.
+- Distribusi nasional: gaji setara UMP DKI Jakarta sudah persentil 86 secara nasional. Pemetaan per provinsi butuh
+  data BPS per provinsi.
+- Ekor atas log-normal tipis: gaji di atas ±Rp 15 juta semuanya masuk 0,25% teratas.
+- Gaji ≤ ±Rp 878 ribu semuanya dipetakan ke US$30.000, karena 9,2% baris training ada tepat di nilai itu.
 
 ## Model yang di-serve
 
 Holdout 20% stratified (133,733 baris, tidak dipakai untuk training/tuning). Skor dihitung di CPU dari data mentah
-dan artefak `model/`, jadi sama persis dengan prediksi API.
+dan artefak model, jadi sama persis dengan prediksi API.
 
 | Model    | ROC-AUC (CI95 bootstrap) | PR-AUC | F1     | Precision | Recall | Brier  | Threshold |
 | -------- | ------------------------ | ------ | ------ | --------- | ------ | ------ | --------- |
@@ -112,27 +161,14 @@ Seed dipilih per algoritma dari 3 seed yang dilatih (42, 43, 44) berdasarkan ROC
 | 44   | 0.942943 | 0.942798 |
 
 Karena holdout ikut dipakai memilih seed, skor di atas sedikit optimistis, tetapi selisih antar-seed (< 0.0001) jauh
-lebih kecil dari lebar CI. ROC-AUC ensemble sama dengan versi rata-rata 3 seed (0.9432), sementara total file model
-turun dari 263 MB menjadi 98 MB.
+lebih kecil dari lebar CI.
 
 Ensemble lebih baik dari kedua model tunggal secara konsisten (ΔAUC +0.0002, CI95 paired bootstrap [0.00014,
 0.00028]), tetapi selisihnya kecil karena prediksi XGBoost dan CatBoost berkorelasi 0.996. Kalibrasi sangat baik:
 ECE 0.0012, rata-rata probabilitas 0.1754 vs prevalensi aktual 0.1746.
 
-## Deploy (Render free)
-
-1. Push ke GitHub. File `model/cat.cbm` 91 MB: di atas ambang peringatan GitHub (50 MB), di bawah batas 100 MB.
-2. Render → New → Blueprint → pilih repo. `render.yaml` membuat web service Docker `ev-web-api` (Singapore).
-   Isi `CORS_ORIGINS` dengan origin frontend saat diminta, misalnya `https://ev-web.vercel.app`.
-3. Di frontend, set `VITE_API_BASE_URL` ke URL Render (`https://ev-web-api.onrender.com`).
-
-Batasan plan free: 0.1 CPU / 512 MB, tidur setelah 15 menit tanpa request (bangun ±1 menit). Memori terukur ~250 MB
-setelah model dimuat (sebelumnya ~410 MB dengan 3 seed), sehingga headroom ±260 MB. Image memakai 1 worker dan tanpa scikit-learn
-(XGBoost dimuat sebagai `Booster`, hasil identik). Inference 1 baris ±30 ms di laptop. Di 0.1 CPU perkirakan
-beberapa ratus ms. Bila muncul OOM di log Render, naikkan ke plan dengan RAM ≥ 1 GB.
-
 ## Mengganti model
 
-Timpa `model/` dengan output notebook baru (`ensemble.json`, `xgb.ubj`, `cat.cbm`, `sample_predictions.csv`),
-lalu jalankan `uv run pytest`. Uji round-trip membandingkan prediksi API dengan `sample_predictions.csv` (toleransi
-1e-6), dan uji skema gagal bila batas input di `api.py` tidak lagi sama dengan rentang data training.
+Salin output notebook baru ke `api/api-xgboost/model/` (`ensemble.json`, `xgb.ubj`) dan `api/api-catboost/model/`
+(`ensemble.json`, `cat.cbm`), lalu jalankan test kedua service. Bila `weight_xgb` atau threshold ensemble berubah,
+perbarui `ENSEMBLE_WEIGHT_XGB` dan `ENSEMBLE_THRESHOLD` di `frontend/src/services/api.js`.

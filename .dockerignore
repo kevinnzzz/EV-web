@@ -1,9 +1,0 @@
-*
-!pyproject.toml
-!uv.lock
-!README.md
-!src/ev_web
-!model/ensemble.json
-!model/*.ubj
-!model/*.cbm
-**/__pycache__

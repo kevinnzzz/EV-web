@@ -20,6 +20,7 @@ import { postPredict, getHealth, getModelApiBaseUrl } from '../services/api';
 const DEFAULT_FORM_VALUES = {
   Age: 35,
   Annual_Income_USD: 80000,
+  Monthly_Income_IDR: 5000000,
   Daily_Commute_km: 25,
   Number_of_Cars_Owned: 1,
   Charging_Stations_Near_Home: 5,
@@ -43,6 +44,7 @@ const MODELS = [
 const NUMERIC_FIELDS = new Set([
   'Age',
   'Annual_Income_USD',
+  'Monthly_Income_IDR',
   'Daily_Commute_km',
   'Number_of_Cars_Owned',
   'Charging_Stations_Near_Home',
@@ -53,6 +55,7 @@ const NUMERIC_FIELDS = new Set([
 export default function PredictionPage() {
   const [formData, setFormData] = useState(DEFAULT_FORM_VALUES);
   const [selectedModel, setSelectedModel] = useState('ensemble');
+  const [incomeCurrency, setIncomeCurrency] = useState('USD'); // 'USD' | 'IDR'
   const [predictionState, setPredictionState] = useState('idle'); // 'idle' | 'loading' | 'success' | 'error'
   const [result, setResult] = useState(null);
   const [errorMessage, setErrorMessage] = useState('');
@@ -97,6 +100,13 @@ export default function PredictionPage() {
     setErrorMessage('');
   };
 
+  const handleCurrencySelect = (currency) => {
+    setIncomeCurrency(currency);
+    setPredictionState('idle');
+    setResult(null);
+    setErrorMessage('');
+  };
+
   const handleSubmit = async (e) => {
     e.preventDefault();
     setPredictionState('loading');
@@ -105,10 +115,14 @@ export default function PredictionPage() {
 
     try {
       // Kirim payload sesuai kontrak API (Customer schema)
+      const { Annual_Income_USD, Monthly_Income_IDR, ...rest } = formData;
       const payload = {
-        ...formData,
+        ...rest,
+        // Pendapatan dikirim salah satu: USD langsung, atau Rupiah yang dipetakan backend
+        ...(incomeCurrency === 'IDR'
+          ? { Monthly_Income_IDR: Number(Monthly_Income_IDR) }
+          : { Annual_Income_USD: Number(Annual_Income_USD) }),
         Age: Number(formData.Age),
-        Annual_Income_USD: Number(formData.Annual_Income_USD),
         Daily_Commute_km: Number(formData.Daily_Commute_km),
         Number_of_Cars_Owned: Number(formData.Number_of_Cars_Owned),
         Charging_Stations_Near_Home: Number(formData.Charging_Stations_Near_Home),
@@ -255,23 +269,61 @@ export default function PredictionPage() {
                   </select>
                 </div>
 
-                {/* Annual Income USD */}
+                {/* Pendapatan: USD tahunan atau gaji Rupiah bulanan */}
                 <div>
                   <label className="block text-xs font-medium text-[#202522] mb-1.5">
-                    Pendapatan Tahunan (USD)
+                    {incomeCurrency === 'IDR' ? 'Gaji Bersih per Bulan (Rp)' : 'Pendapatan Tahunan (USD)'}
                   </label>
-                  <input
-                    type="number"
-                    name="Annual_Income_USD"
-                    step="1"
-                    min="30000"
-                    max="188549"
-                    required
-                    value={formData.Annual_Income_USD}
-                    onChange={handleChange}
-                    className="w-full px-3.5 py-2.5 rounded-xl bg-white border border-[#E5E3DE] text-sm text-[#202522] focus:outline-hidden focus:border-[#26352F] focus:ring-1 focus:ring-[#26352F] transition-all"
-                  />
-                  <span className="text-[11px] text-[#6B6E6A] mt-1 block">Rentang API: $30.000–$188.549</span>
+                  <div className="flex items-center gap-2">
+                    <div className="order-last shrink-0 inline-flex rounded-full border border-[#E5E3DE] bg-white p-0.5" role="group" aria-label="Mata uang pendapatan">
+                      {['USD', 'IDR'].map((currency) => (
+                        <button
+                          key={currency}
+                          type="button"
+                          onClick={() => handleCurrencySelect(currency)}
+                          aria-pressed={incomeCurrency === currency}
+                          className={`px-2.5 py-0.5 rounded-full text-[11px] font-semibold transition-all btn-press ${
+                            incomeCurrency === currency
+                              ? 'bg-[#26352F] text-white'
+                              : 'text-[#6B6E6A] hover:text-[#202522]'
+                          }`}
+                        >
+                          {currency === 'IDR' ? 'Rupiah' : 'USD'}
+                        </button>
+                      ))}
+                    </div>
+                  {incomeCurrency === 'IDR' ? (
+                    <input
+                      key="Monthly_Income_IDR"
+                      type="number"
+                      name="Monthly_Income_IDR"
+                      step="1"
+                      min="1"
+                      required
+                      value={formData.Monthly_Income_IDR}
+                      onChange={handleChange}
+                      className="min-w-0 flex-1 px-3.5 py-2.5 rounded-xl bg-white border border-[#E5E3DE] text-sm text-[#202522] focus:outline-hidden focus:border-[#26352F] focus:ring-1 focus:ring-[#26352F] transition-all"
+                    />
+                  ) : (
+                    <input
+                      key="Annual_Income_USD"
+                      type="number"
+                      name="Annual_Income_USD"
+                      step="1"
+                      min="30000"
+                      max="188549"
+                      required
+                      value={formData.Annual_Income_USD}
+                      onChange={handleChange}
+                      className="min-w-0 flex-1 px-3.5 py-2.5 rounded-xl bg-white border border-[#E5E3DE] text-sm text-[#202522] focus:outline-hidden focus:border-[#26352F] focus:ring-1 focus:ring-[#26352F] transition-all"
+                    />
+                  )}
+                  </div>
+                  <span className="text-[11px] text-[#6B6E6A] mt-1 block">
+                    {incomeCurrency === 'IDR'
+                      ? 'Dipetakan ke skala USD dataset lewat persentil upah BPS Agustus 2025'
+                      : 'Rentang API: $30.000–$188.549'}
+                  </span>
                 </div>
               </div>
             </div>
@@ -585,6 +637,27 @@ export default function PredictionPage() {
                   </div>
                 )}
 
+                {result.income?.currency === 'IDR' && (
+                  <div className="rounded-2xl border border-[#E5E3DE] p-4 space-y-1.5 text-xs text-[#6B6E6A]">
+                    <span className="font-semibold text-[#202522] block">Konversi Gaji Rupiah (simulasi)</span>
+                    <div className="flex justify-between gap-3">
+                      <span>Gaji bersih</span>
+                      <span className="text-[#202522]">Rp {result.income.monthly_idr.toLocaleString('id-ID')}/bulan</span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span>Persentil karyawan Indonesia</span>
+                      <span className="text-[#202522]">{result.income.percentile.toLocaleString('id-ID')}%</span>
+                    </div>
+                    <div className="flex justify-between gap-3">
+                      <span>Setara pendapatan dataset</span>
+                      <span className="text-[#202522]">${result.income.annual_income_usd.toLocaleString('en-US')}/tahun</span>
+                    </div>
+                    <p className="text-[11px] pt-1">
+                      Bukan kurs: posisi gaji di antara karyawan Indonesia (BPS Agustus 2025) dipetakan ke posisi yang sama di data training.
+                    </p>
+                  </div>
+                )}
+
                 {result.models && (
                   <div className="rounded-2xl border border-[#E5E3DE] p-4 space-y-2">
                     <span className="text-xs font-semibold text-[#202522] block">
@@ -599,7 +672,7 @@ export default function PredictionPage() {
                       </div>
                     ))}
                     <p className="text-[11px] text-[#6B6E6A] pt-1">
-                      Probabilitas dan threshold ensemble adalah rata-rata dari kedua API.
+                      Probabilitas ensemble = 65% XGBoost + 35% CatBoost (bobot hasil training); threshold dari evaluasi holdout ensemble.
                     </p>
                   </div>
                 )}
@@ -610,7 +683,11 @@ export default function PredictionPage() {
                   <div className="grid grid-cols-2 gap-2 text-[#6B6E6A]">
                     <div className="bg-[#F6F5F2] p-2.5 rounded-lg">
                       <span className="block text-[10px] uppercase text-[#6B6E6A]">Pendapatan:</span>
-                      <span className="font-medium text-[#202522]">${formData.Annual_Income_USD.toLocaleString()}</span>
+                      <span className="font-medium text-[#202522]">
+                        {result.income?.currency === 'IDR'
+                          ? `Rp ${result.income.monthly_idr.toLocaleString('id-ID')}/bln`
+                          : `$${(result.income?.annual_income_usd ?? formData.Annual_Income_USD).toLocaleString('en-US')}`}
+                      </span>
                     </div>
                     <div className="bg-[#F6F5F2] p-2.5 rounded-lg">
                       <span className="block text-[10px] uppercase text-[#6B6E6A]">Komuter:</span>
@@ -668,7 +745,7 @@ export default function PredictionPage() {
               <span>Tentang Inferensi Model</span>
             </h4>
             <p className="text-xs text-[#6B6E6A] leading-relaxed">
-              XGBoost dan CatBoost dijalankan melalui API Railway masing-masing. Mode Ensemble memanggil keduanya secara bersamaan, lalu menggabungkan probabilitas dan threshold dengan rata-rata (soft voting).
+              XGBoost dan CatBoost dijalankan melalui API Railway masing-masing. Mode Ensemble memanggil keduanya secara bersamaan, lalu menggabungkan probabilitas dengan bobot 65% XGBoost dan 35% CatBoost (weighted soft voting) memakai threshold ensemble hasil evaluasi holdout.
             </p>
             <div className="text-[11px] text-[#6B6E6A] pt-2 border-t border-[#E5E3DE] space-y-0.5">
               <div>Target: <span className="font-mono text-[#202522]">Will_Buy_EV (Yes / No)</span></div>
